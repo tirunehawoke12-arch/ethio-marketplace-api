@@ -53,7 +53,8 @@ module.exports = function bot(c) {
   const lang = chat => (S[chat] && S[chat].lang) || 'am', tx = (chat, k) => (TX[k] && (TX[k][lang(chat)] || TX[k].am)) || '';
   const isEdu = chat => !!(S[chat] && S[chat].mode === 'edu');          // 🎓 ትምህርት የመረጠ ሰው የገበያ ነገር በፍጹም አያይም
   const EDU_MENU = [['📚 መጻሕፍት', '📎 የራሴ ፋይል'], ['🤖 AI ጠይቅ', '📊 እድገቴ'], ['🎬 ቪድዮ ሥራ', '⚙️ ክፍል ቀይር']];
-  const menuKb = chat => { if (isEdu(chat)) return { keyboard: isAdmin(chat) ? [...EDU_MENU, ['🛡 አድሚን']] : EDU_MENU, resize_keyboard: true, is_persistent: true }; const m = MENU_TX[lang(chat)] || MENU_TX.am; return { keyboard: isAdmin(chat) ? [...m, ['🛡 አድሚን']] : m, resize_keyboard: true, is_persistent: true }; };
+  const menuKb0 = chat => { if (isEdu(chat)) return { keyboard: isAdmin(chat) ? [...EDU_MENU, ['🛡 አድሚን']] : EDU_MENU, resize_keyboard: true, is_persistent: true }; const m = MENU_TX[lang(chat)] || MENU_TX.am; return { keyboard: isAdmin(chat) ? [...m, ['🛡 አድሚን']] : m, resize_keyboard: true, is_persistent: true }; };
+  const menuKb = chat => { const k = menuKb0(chat); try { if (chatOk(chat)) k.keyboard = [...k.keyboard, ['💬 ቻት']]; } catch (e) { } return k; };
   const home = async (chat, text) => {
     await send(chat, text || tx(chat, 'home'), menuKb(chat));
     const s = ses(chat), uid = uidOf(chat); if (s.deep && uid) { const d = s.deep; s.deep = null; save(); await openDeep(chat, uid, d); }   // deep link ከመግባት በኋላ
@@ -627,7 +628,7 @@ module.exports = function bot(c) {
 🤖 <b>AI ረዳት</b> — ማንኛውንም ጥያቄ ይጻፉ፤ PDF/PowerPoint (እንግሊዝኛ) ይላኩ — ገጽ በገጽ ወደ አማርኛ እተረጉማለሁ።`;
 
   /* ================= ራውተር ================= */
-  const LABELS = { ...LABEL_KEYS, '🛡 አድሚን': 'admin', '📚 መጻሕፍት': 'e_books', '📎 የራሴ ፋይል': 'e_file', '🤖 AI ጠይቅ': 'e_ai', '📊 እድገቴ': 'e_prog', '⚙️ ክፍል ቀይር': 'e_mode' };
+  const LABELS = { ...LABEL_KEYS, '🛡 አድሚን': 'admin', '💬 ቻት': 'chat', '📚 መጻሕፍት': 'e_books', '📎 የራሴ ፋይል': 'e_file', '🤖 AI ጠይቅ': 'e_ai', '📊 እድገቴ': 'e_prog', '⚙️ ክፍል ቀይር': 'e_mode' };
 
   /* ================= v16፦ መልስ በቦቱ · ማንቂያዎች · inline · deep link · በአቅራቢያዬ · አድሚን · ቋንቋ ================= */
   const botUser = c.botUsername || '';
@@ -724,6 +725,7 @@ module.exports = function bot(c) {
   async function action(chat, uid, a) {
     if (isEdu(chat) && !/^e_/.test(a) && !['learn', 'ai', 'help', 'admin', 'vid'].includes(a)) return eduHome(chat, uid, true);          // የገበያ ቁልፍ ከድሮ ማውጫ ቢጫን ወደ ትምህርት ይመለሳል
     switch (a) {
+      case 'chat': return chatEnter(chat, uid);
       case 'e_books': return bookList(chat, 0, null); case 'e_file': return eduFile(chat); case 'e_ai': return eduAI(chat, uid); case 'e_prog': return progShow(chat); case 'e_mode': return modeAsk(chat);
       case 'market': return marketHome(chat, uid); case 'shops': return listShops(chat, uid); case 'jobs': return jobsMenu(chat); case 'pages': return listPages(chat, uid, 1);
       case 'cart': return showCart(chat); case 'orders': return listOrders(chat, uid); case 'me': return hub(chat, uid); case 'help': return send(chat, HELP, menuKb(chat));
@@ -740,6 +742,8 @@ module.exports = function bot(c) {
     if (/^\/myid\b/.test(t)) return send(chat, `🆔 Chat ID፦ <code>${chat}</code>`);
     const ld = /^\/start\s+d_([\w-]{4,40})$/.exec(t); if (ld) return learnStart(chat, ld[1]);
     const dl = /^\/start\s+([sgpwej])_([\w-]{4,40})$/.exec(t); if (dl) s.deep = { t: dl[1], id: dl[2] };       // deep link — ከመግባት በኋላም ይከፈታል
+    if (/^\/(chat|chatgrant|chatrevoke|chatusers)\b/i.test(t)) return chatCmd(chat, uid, t);
+    if (cmOf(chat) && !/^\//.test(t) && !LABELS[t] && t.length > 0 && aiReady()) return chatRun(chat, uid, t);
     if (isAdmin(chat) && /^\/dbsize\b/i.test(t)) { if (!pool) return send(chat, 'ℹ️ ዳታቤዝ የለም (ፋይል ማከማቻ)።'); try { const r = await pool.query('SELECT path, count(*)::int n, sum(pg_column_size(data))::bigint b FROM kv GROUP BY path ORDER BY b DESC LIMIT 12'), tot = await pool.query('SELECT pg_database_size(current_database())::bigint b'), mb = x => (Number(x) / 1048576).toFixed(2) + ' MB'; return send(chat, `🗄 <b>ዳታቤዝ</b> — ጠቅላላ ${mb(tot.rows[0].b)}\n(Neon ነፃ ገደብ ~0.5 GB ማከማቻ)\n\n` + r.rows.map(x => `• <code>${H(x.path)}</code> — ${x.n} ረድፍ · ${mb(x.b)}`).join('\n') + `\n\nbotdb (አሁን በማስታወሻ)፦ ${mb(JSON.stringify(S).length)}`); } catch (e) { return send(chat, '⚠️ <code>' + H(clip(e.message, 300)) + '</code>'); } }
     if (/^\/(upgrade|አሻሽል)\b/i.test(t)) return sdStart(chat, t.replace(/^\/\S+\s*/, '').trim());
     if (/^\/(video|ቪድዮ)\b/i.test(t)) return vidStart(chat, uid, t.replace(/^\/\S+\s*/, '').trim() || '');
@@ -773,6 +777,7 @@ module.exports = function bot(c) {
     if (k === 'vd') return vidRoute(chat, uid, a, x);
     if (k === 'sd') return sdRoute(chat, a, x);
     if (k === 'nt') return noteRoute(chat, uid, a, x);
+    if (k === 'ct') return ctRoute(chat, uid, a, x);
     if (k === 'login') return authStart(chat);
     if (k === 'ob') { const s0 = ses(chat); s0.mode = { e: 'edu', m: 'market', b: 'both' }[a] || 'both'; save(); if (uid) return s0.mode === 'both' ? home(chat, '✨ እንኳን ደህና መጡ — ከታች ይምረጡ።') : landing(chat, uid); return authAsk(chat, a === 'e'); }
     if (k === 'pw') return a === 'up' ? payMenu(chat, uid) : send(chat, '🌅 እሺ! ነገ ነጻ ድርሻዎ ይታደሳል፤ ተመልሰው ይቀጥሉ — በዚህ ጊዜ ትምህርቱን ወይም ገበያውን ያስሱ።', menuKb(chat));
@@ -964,6 +969,53 @@ module.exports = function bot(c) {
     await runMedia(chat, uid, lm.m, lm.t ? q + '\n\n[የፋይሉ ጽሑፍ — ' + lm.name + ']\n' + lm.t : q, true);
   }
 
+
+  /* ===== 💬 ቻት ተርጓሚ (v47፤ በአድሚን ፈቃድ ብቻ)፦ በላቲን ፊደል/መደበኛ ያልሆነ/የተቆራረጠ ቻት → መደበኛ አማርኛ (ጽሑፍ + ድምፅ)፤ ከተቆራረጠ 1-5 ግምት ያስመርጣል ===== */
+  const CH = () => (S.__cht || (S.__cht = { allow: {}, req: {} })), chatOk = chat => isAdmin(chat) || !!CH().allow[String(chat)];
+  const adminId = () => (typeof adminChat === 'function' ? adminChat() : adminChat), cmOf = chat => { const x = ses(chat).cm; return x && x.on ? x : null; };
+  const ctKb = (cm, extra) => ik([...(extra || []), [b('🔊 አሰማ', 'ct:v'), b(cm.voice ? '🔇 ድምፅ አጥፋ' : '🔊 ድምፅ አብራ', 'ct:vt')], [b('✖️ ቻት ዝጋ', 'ct:x')]]);
+  const chatDenied = chat => send(chat, '🔒 <b>💬 ቻት ተርጓሚ</b> በአድሚን ፈቃድ ብቻ የሚሰጥ አገልግሎት ነው።\nፈቃድ ከፈለጉ ጥያቄ ይላኩ፤ አድሚኑ ሲፈቅድ አሳውቅዎታለሁ።', ik([[b('🔑 ፈቃድ ጠይቅ', 'ct:rq')]]));
+  async function chatEnter(chat, uid) {
+    if (!chatOk(chat)) return chatDenied(chat); if (!aiReady()) return send(chat, aiOff); const s = ses(chat), prev = s.cm || {}; s.cm = { on: true, voice: prev.voice !== false, hist: [], alts: [] }; save();
+    return send(chat, '💬 <b>ቻት ተርጓሚ በርቷል</b>\n\nማንኛውንም ቻት ይላኩ (ወይም ድምፅ) — በላቲን ፊደል የተጻፈ አማርኛ (<code>mnhonh nw</code>)፣ ቅይጥ፣ አጭር ወይም የተቆራረጠ — በመደበኛ አማርኛ ጽፌ በድምፅም አሰማዎታለሁ።\nብዙ መስመር የሰዎች ውይይት ቢለጥፉ እያንዳንዱን መስመር እቀይራለሁ። በጣም የተቆራረጠ ከሆነ ከ1-5 ግምት አቀርባለሁ።', ctKb(s.cm));
+  }
+  async function chatRun(chat, uid, text) {
+    if (!chatOk(chat)) return chatDenied(chat); if (!aiReady()) return send(chat, aiOff); const cm = ses(chat).cm || (ses(chat).cm = { on: true, voice: true, hist: [], alts: [] }); typing(chat);
+    let r; try { r = await withTimeout(svc.chatFix({ uid: uid || 'admin', key: String(chat), admin: isAdmin(chat), args: { text: String(text).slice(0, 2500), ctx: cm.hist } }), Number(process.env.CHAT_FIX_MS) || 40000); } catch (e) { return send(chat, aiErr(e, chat)); }
+    if (!r.ok) return send(chat, r.error === 'ai_limit' ? '⛔ የዛሬው የ AI መልእክት ገደብ አልቋል።' : r.error === 'ai_blocked' ? '⛔ የ AI አገልግሎት ለእርስዎ ተዘግቷል።' : aiOff); if (r.paywall) return paywall(chat, uid, r.paywall);
+    const j = r.res; cm.hist = [...(cm.hist || []), clip(String(text), 300)].slice(-8); cm.last = j.std; cm.alts = j.alts || []; cm.ts = Date.now(); save();
+    const kind = { am_latin: 'ከላቲን ፊደል', am_mixed: 'ከቅይጥ ጽሑፍ', en: 'ከእንግሊዝኛ ተተርጉሟል', am: 'ተስተካክሏል' }[j.kind] || '';
+    let msg = `✅ <b>መደበኛ አማርኛ</b>${kind ? ' <i>(' + kind + ')</i>' : ''}\n<code>${H(j.std)}</code>` + (j.intent ? `\n\n💭 <i>${H(j.intent)}</i>` : '');
+    if (cm.alts.length) { msg += `\n\n🤔 ጽሑፉ የተቆራረጠ ነው — ምን ማለት ፈልገው ይሆን? ይምረጡ፦`; await send(chat, msg, ctKb(cm, cm.alts.map((a, i) => [b(`${i + 1}. ${clip(a, 55)}`, 'ct:p:' + i)]))); return; }
+    await send(chat, msg, ctKb(cm)); if (cm.voice) await speakTo(chat, j.std, true);
+  }
+  async function ctRoute(chat, uid, a, x) {
+    const C = CH(), id = String(x || '');
+    if (a === 'rq') {          // ተጠቃሚ ፈቃድ ይጠይቃል → አድሚን ያያል
+      if (chatOk(chat)) return send(chat, '✅ ፈቃድ አለዎት — ታች «💬 ቻት» ቁልፍ ይጫኑ።', menuKb(chat)); const t = C.req[chat]; if (t && Date.now() - t < 6 * 3600e3) return send(chat, '⏳ ጥያቄዎ ለአድሚን ተልኳል — ሲፈቀድ አሳውቅዎታለሁ።');
+      C.req[chat] = Date.now(); save(); let nm = ''; try { const d = (getStore().docs['data/users/' + uid] || {}).acct; nm = d && d.name || ''; } catch (e) { }
+      const ad = adminId(); if (ad) await send(ad, `🔑 <b>የ 💬 ቻት ተርጓሚ ፈቃድ ጥያቄ</b>\n👤 ${H(nm || 'ተጠቃሚ')} · Chat ID፦ <code>${chat}</code>`, ik([[b('✅ ፍቀድ', 'ct:gr:' + chat), b('❌ አትፍቀድ', 'ct:dn:' + chat)]])); return send(chat, '📨 ጥያቄዎ ለአድሚን ተልኳል።');
+    }
+    if (a === 'gr' || a === 'dn' || a === 'rv') {          // አድሚን ብቻ
+      if (!isAdmin(chat)) return send(chat, '⛔ አድሚን ብቻ'); if (!/^-?\d{1,15}$/.test(id)) return send(chat, '⚠️ ልክ ያልሆነ Chat ID።');
+      if (a === 'gr') { C.allow[id] = { ts: Date.now() }; delete C.req[id]; save(); await send(chat, `✅ ለ <code>${id}</code> ቻት ተፈቅዷል።`); return send(id, '✅ <b>💬 ቻት ተርጓሚ ተፈቅዶልዎታል!</b>\nታች ያለውን «💬 ቻት» ቁልፍ ይጫኑ።', menuKb(id)).catch(() => { }); }
+      if (a === 'dn') { delete C.req[id]; save(); await send(chat, `❌ ለ <code>${id}</code> አልተፈቀደም።`); return send(id, 'ℹ️ የ 💬 ቻት ተርጓሚ ጥያቄዎ በአሁኑ ጊዜ አልተፈቀደም።').catch(() => { }); }
+      delete C.allow[id]; if (S[id] && S[id].cm) S[id].cm.on = false; save(); await send(chat, `🗑 የ <code>${id}</code> ፈቃድ ተሰርዟል።`); return send(id, 'ℹ️ የ 💬 ቻት ተርጓሚ ፈቃድዎ ተሰርዟል።', menuKb(id)).catch(() => { });
+    }
+    const cm = ses(chat).cm; if (!chatOk(chat)) return chatDenied(chat);
+    if (a === 'x') { if (cm) cm.on = false; save(); return send(chat, '✖️ ቻት ተርጓሚ ተዘግቷል።', menuKb(chat)); }
+    if (!cm) return chatEnter(chat, uid);
+    if (a === 'vt') { cm.voice = !cm.voice; save(); return send(chat, cm.voice ? '🔊 ድምፅ በርቷል — ከጽሑፍ ጋር አሰማለሁ።' : '🔇 ድምፅ ጠፍቷል — ጽሑፍ ብቻ።', ctKb(cm)); }
+    if (a === 'v') { if (!cm.last) return send(chat, 'ℹ️ መጀመሪያ ጽሑፍ ይላኩ።'); return speakTo(chat, cm.last, true); }
+    if (a === 'p') { const t = (cm.alts || [])[Number(x)]; if (!t) return send(chat, '⌛ ግምቶቹ ጊዜያቸው አልፏል — እንደገና ይላኩ።'); cm.last = t; cm.hist = [...(cm.hist || []).slice(0, -1), clip(t, 300)]; cm.alts = []; save(); await send(chat, `✅ <b>መደበኛ አማርኛ</b>\n<code>${H(t)}</code>`, ctKb(cm)); if (cm.voice) await speakTo(chat, t, true); return; }
+  }
+  async function chatCmd(chat, uid, t) {          // /chat <ጽሑፍ> (አንድ ጊዜ) · /chatgrant <id> · /chatrevoke <id> · /chatusers (አድሚን)
+    const m = /^\/(chatgrant|chatrevoke|chatusers|chat)(?:@\w+)?(?:\s+(.*))?$/is.exec(t); if (!m) return; const cmd = m[1].toLowerCase(), arg = (m[2] || '').trim();
+    if (cmd === 'chat') { if (!chatOk(chat)) return chatDenied(chat); if (!arg) return chatEnter(chat, uid); return chatRun(chat, uid, arg); }
+    if (!isAdmin(chat)) return send(chat, '⛔ አድሚን ብቻ'); const C = CH();
+    if (cmd === 'chatusers') { const ids = Object.keys(C.allow), rq = Object.keys(C.req).filter(k => !C.allow[k]); return send(chat, `💬 <b>የቻት ተርጓሚ ፈቃድ</b>\n\nየተፈቀደላቸው (${ids.length})፦` + (ids.length ? '' : ' —') + '\n' + ids.map(i => '• <code>' + i + '</code>').join('\n') + (rq.length ? `\n\nየሚጠብቁ (${rq.length})፦\n` + rq.map(i => '• <code>' + i + '</code>').join('\n') : '') + '\n\n<code>/chatgrant ID</code> · <code>/chatrevoke ID</code>', ik([...ids.slice(0, 10).map(i => [b('🗑 ' + i, 'ct:rv:' + i)]), ...rq.slice(0, 10).map(i => [b('✅ ' + i, 'ct:gr:' + i)])])); }
+    if (!arg) return send(chat, 'አጠቃቀም፦ <code>/' + cmd + ' ChatID</code> (ሰውየው <code>/myid</code> ብሎ ID ያገኛል)'); return ctRoute(chat, uid, cmd === 'chatgrant' ? 'gr' : 'rv', arg.replace(/\D/g, ''));
+  }
   /* ===== 🗒 አጭር ማስታወሻ (v42)፦ ሁሉንም ገጽ ወይም የተመረጠ ክልል በትይዩ ይዳስሳል፤ በገጽ ቅደም ተከተል ያቀርባል ===== */
   const NOTEINT = /(short\s*note|አጭር\s*ማስታወሻ|ማስታወሻ\s*(አዘጋጅ|ሥራ|ስራ|ስጠኝ|ይሥራ)|ኖት\s*(አዘጋጅ|ሥራ|ስራ))/i, NLV = { s: '⚡ በጣም አጭር', m: '📋 መካከለኛ', d: '📚 ዝርዝር' }, NOTE_PAR = 3, NOTE_MAXP = 150;
   const lvOf = t => (/ዝርዝር|detail|በደንብ/i.test(t) ? 'd' : /በጣም\s*አጭር|ባጭሩ|ባጭር|brief/i.test(t) ? 's' : 'm');
@@ -1268,7 +1320,7 @@ module.exports = function bot(c) {
     try { text = await ai.transcribe(await tgDownload(v.file_id), v.mime_type || 'audio/ogg'); }
     catch (e) { return send(chat, e.message === 'ai_no_audio' ? '🎙 ድምፅ ለመረዳት Gemini (GEMINI_API_KEY) ያስፈልጋል — አሁን በጽሑፍ ይጠይቁ።' : aiErr(e, chat)); }
     if (!text) return send(chat, '🎙 ድምፁ አልተሰማኝም — እንደገና ቀርበው ይናገሩ።');
-    await send(chat, '🎙 <i>' + H(clip(text, 500)) + '</i>'); if (VIDINT.test(text) && VIDVERB.test(text) && text.length < 500 && !/(ፋይል|pdf|pptx|docx|xlsx)/i.test(text)) return vidStart(chat, uid, text); return aiText(chat, uid, text, true);
+    await send(chat, '🎙 <i>' + H(clip(text, 500)) + '</i>'); if (cmOf(chat)) return chatRun(chat, uid, text); if (VIDINT.test(text) && VIDVERB.test(text) && text.length < 500 && !/(ፋይል|pdf|pptx|docx|xlsx)/i.test(text)) return vidStart(chat, uid, text); return aiText(chat, uid, text, true);
   }
 
   /* ===== 🧠 ትውስታ (/new እስኪባል) — ከ RAM ከጠፋ (ዳግም ማስነሳት) ከተቀመጠው ቅጂ ይመለሳል ===== */

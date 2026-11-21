@@ -239,6 +239,21 @@ function create(env = process.env, fetchImpl = (...a) => fetch(...a), now = () =
     const o = pdf ? { pdf, msgs: [{ role: 'user', content: head + ' ይህ PDF ያለው ገጾች ብቻ ማስታወሻ ይሁኑ።' }] } : media ? { media, msgs: [{ role: 'user', content: head + ' ይህን ፎቶ/ምስል አንብበህ ማስታወሻ አዘጋጅ።' }] } : { msgs: [{ role: 'user', content: head + '\n\n[ይዘት]\n' + String(text || '').slice(0, 14000) }] };
     return (await ask({ system: sys, max: lvl === 'd' ? 3500 : 2200, ...o })).trim();
   }
+
+  /* 💬 ቻት ተርጓሚ (v47)፦ በላቲን ፊደል የተጻፈ/መደበኛ ያልሆነ/የተቆራረጠ ቻት → መደበኛ አማርኛ፤ ከተቆራረጠ ከ1-5 ግምት */
+  const CHAT_SYS = `አንተ የኢትዮጵያ ሰዎችን የቻት አጻጻፍ በደንብ የምትረዳ የአማርኛ ባለሙያ ነህ። ተጠቃሚው የላከውን ቻት ጽሑፍ ወደ መደበኛ፣ ትክክለኛ አማርኛ (በግዕዝ ፊደል) ቀይር፤ ዋናው ሥራህ ሰውየው ምን ሊል እንደፈለገ ማሰብ ነው።
+የምትረዳቸው ዓይነቶች፦ (1) አማርኛ በላቲን ፊደል («selam endet neh» = ሰላም እንዴት ነህ?፣ «mnhonh nw» = ምን ሆነህ ነው?፣ «ene dehna negn» = እኔ ደህና ነኝ፣ «wedet nw yemihedew» = የት ነው የሚሄደው?፣ «betam amesegnalehu» = በጣም አመሰግናለሁ፣ «eshi» = እሺ፣ «gin» = ግን፣ «min tishalesh» = ምን ትሻልሻለሽ?)፤ (2) የአማርኛ-እንግሊዝኛ ቅይጥ፤ (3) አጭር ቃላት፣ ጸያፍ ያልሆኑ የቻት ቋንቋ፣ የፊደል ስህተት፣ ድምፅ ማሳጠር (ለምሳሌ «ንገሩኝ» → «ንገሩኝ»፤ «እየሄድኩ ነው» ዓይነቱ)፤ (4) ሙሉ እንግሊዝኛ ከሆነ ወደ አማርኛ ተርጉም (kind "en")፤ (5) አስቀድሞ መደበኛ አማርኛ ከሆነ በትንሹ አርመው (kind "am")።
+ደንቦች፦
+• ትርጉሙን አትጨምር፣ አትቀንስ፤ የሰዎች ስም፣ ቁጥር፣ ስልክ፣ ዋጋ፣ ሰዓት እንዳሉ ይቀሩ (ስም በግዕዝ ቢጻፍ ይሻላል)። መደበኛ ሥርዓተ ነጥብ (። ፣ ?) ጨምር።
+• ወንድ/ሴት (ህ/ሽ)፣ ነጠላ/ብዙ (ህ/ሽ/ችሁ/ዎት) ከአውድ ካልታወቀ በገለልተኛ/ወንድ መደበኛ ቅርጽ ጻፍና conf ዝቅ አድርግ።
+• ጽሑፉ ብዙ መስመሮች (የሰዎች ውይይት) ከሆነ እያንዳንዱን መስመር ለየብቻ ቀይር፤ የተናጋሪ ስም/ሰዓት ቅድመ-ቅጥያ («Abebe:»፣ «[10:32] ...») ካለ እንዳለ በግዕዝ አስቀምጥ፤ ቀዳሚ መልእክቶች (ctx) እና የውይይቱ አውድ የተቆራረጠውን ለመገመት ይረዱሃል።
+• ጽሑፉ በጣም አጭር/የተቆራረጠ/ሁለት ትርጉም ያለው ከሆነ (conf < 0.6) std ውስጥ ምርጥ ግምትህን ስጥና alts ውስጥ ከ1 እስከ 5 የተለያዩ ሙሉ መደበኛ አማርኛ ግምቶችን (በዕድል ቅደም ተከተል) ጻፍ። conf ≥ 0.6 ከሆነ alts ባዶ ይሁን።
+• intent፦ ሰውየው ምን ሊል/ሊፈልግ እንደፈለገ በአንድ አጭር አማርኛ ሐረግ (ለምሳሌ «ሰላምታ ለመጠየቅ»፣ «የት እንዳለ ለመጠየቅ»)።
+ውጤቱን በዚህ JSON ብቻ ስጥ (ያለ \`\`\` እና ሌላ ጽሑፍ)፦ {"kind":"am_latin|am_mixed|en|am|other","std":"መደበኛ አማርኛ","conf":0.0-1.0,"intent":"…","alts":["…"]}`;
+  async function chatFix({ text, ctx }) {
+    const msg = (ctx && ctx.length ? '[ቀዳሚ መልእክቶች — ለአውድ ብቻ]\n' + ctx.slice(-6).map(x => '• ' + String(x).slice(0, 300)).join('\n') + '\n\n' : '') + '[ለመቀየር የተላከ ጽሑፍ]\n' + String(text || '').slice(0, 2500);
+    let last; for (let tr = 0; tr < 2; tr++) { try { const j = jsonOf(await ask({ system: CHAT_SYS, max: 1200, msgs: [{ role: 'user', content: msg }] })); const std = String(j.std || '').trim(); if (!std) throw new Error('chat_parse'); const conf = Math.max(0, Math.min(1, Number(j.conf))); const alts = (Array.isArray(j.alts) ? j.alts : []).map(x => String(x || '').trim()).filter(x => x && x !== std).slice(0, 5); return { kind: String(j.kind || ''), std, conf: Number.isFinite(conf) ? conf : 0.7, intent: String(j.intent || '').trim().slice(0, 120), alts: (Number.isFinite(conf) ? conf : 0.7) < 0.6 ? alts : [] }; } catch (e) { last = e; if (/^ai_(limit|blocked|off)/.test(e.message)) throw e; } } throw last;
+  }
   /* 🧑‍🏫 ሰሌዳ፦ የአንድ ገጽ/ስላይድ ሙሉ ይዘት (ምንም ሳይዘለል) መስመር በመስመር + የእያንዳንዱ መስመር የመምህር ማብራሪያ — JSON */
   const BOARD_SYS = `አንተ ትዕግሥተኛ፣ ብቁ የኢትዮጵያ መምህር ነህ። ለተማሪዎች አንድን የፋይል ገጽ/ስላይድ በሰሌዳ ላይ ልትለጥፍና መስመር በመስመር ልታስረዳ ነው።
 ከገጹ ሙሉ ይዘት (ርዕስ፣ እያንዳንዱ ነጥብ/መስመር፣ ሠንጠረዥ ረድፍ፣ ቀመር፣ የሥዕል ጽሑፍ) ምንም ሳትዘልና ሳታሳጥር ሁሉንም አካትት።
@@ -294,7 +309,7 @@ function create(env = process.env, fetchImpl = (...a) => fetch(...a), now = () =
     }
     return null;
   }
-  return { speakFree, ttsLast: () => lastTts, extras: extras.map(x => x.n), enabled: !!prov, provider: prov, model, lim, chat, reset, take, refund, usage, pdfPage, slideTr, domainBrief, boardPage, boardAsk, genDocSpec, videoPlan, selfPick, selfPatch, noteChunk, snap, has, restore, note, transcribe, speak };
+  return { speakFree, ttsLast: () => lastTts, extras: extras.map(x => x.n), enabled: !!prov, provider: prov, model, lim, chat, reset, take, refund, usage, pdfPage, slideTr, domainBrief, boardPage, boardAsk, genDocSpec, videoPlan, selfPick, selfPatch, noteChunk, chatFix, snap, has, restore, note, transcribe, speak };
 }
 let inst = null; const shared = () => inst || (inst = create());
 module.exports = { nowInfo, create, shared, countPdfPages, chunkText, slideText, needsWeb, SYS, TR };
