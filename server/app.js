@@ -450,7 +450,8 @@ if (process.env.NODE_ENV !== 'test') require('./scheduler').start({ col, saveMan
 
 const authApi = require('./auth')({ app, col, bump, pool, pgUpsert, persist, readTok, limit, tokFor, findUid, isSusp, accountKey, normPhoneET, tg, randDigits, id, safeOtpMatch, clean, saveDB, getDb: () => db, getStore: () => store, PUBLIC_BASE_URL, BOT_USERNAME, OTP_TTL, LINK_TTL, notifyAdmin });
 
-botApi = require('./bot')({ aisvc: aiSvc, tg, tokFor, port: PORT, baseUrl: PUBLIC_BASE_URL, adminChat: adminChatId, bindAdmin, adminPhone: normPhoneET(ADMIN_PHONE), token: TOKEN, botUsername: BOT_USERNAME, getDb: () => db, getStore: () => store, accKey, findUid, normPhoneET, authApi, pool, pgUpsert, isSusp });
+const bigApi = require('./bigfile')({ app, secret: TOKEN_SECRET, baseUrl: PUBLIC_BASE_URL, onDone: (chat, info) => botApi && botApi.bigFile && botApi.bigFile(chat, info) });          // v48፦ ከ20MB በላይ ፋይል
+botApi = require('./bot')({ bigLink: bigApi.link, bigMax: bigApi.MAX, aisvc: aiSvc, tg, tokFor, port: PORT, baseUrl: PUBLIC_BASE_URL, adminChat: adminChatId, bindAdmin, adminPhone: normPhoneET(ADMIN_PHONE), token: TOKEN, botUsername: BOT_USERNAME, getDb: () => db, getStore: () => store, accKey, findUid, normPhoneET, authApi, pool, pgUpsert, isSusp });
 app.use((err, req, res, next) => opsApi.errorMw(err, req, res, next));      // ያልተያዙ የመንገድ ስህተቶች → አድሚን መዝገብ
 
 async function initStorage() {

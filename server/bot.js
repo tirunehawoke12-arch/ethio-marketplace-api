@@ -26,7 +26,7 @@ const TX = {
 const LABEL_KEYS = {}; Object.values(MENU_TX).forEach(m => m.forEach((row, i) => row.forEach((t, j) => { LABEL_KEYS[t] = MENU_KEYS[i][j]; })));
 
 module.exports = function bot(c) {
-  const { aisvc, tg, tokFor, port, baseUrl, adminChat, bindAdmin, adminPhone, token, getDb, getStore, accKey, findUid, normPhoneET, authApi, pool, pgUpsert, isSusp } = c;
+  const { bigLink = null, bigMax = 100 * 1048576, aisvc, tg, tokFor, port, baseUrl, adminChat, bindAdmin, adminPhone, token, getDb, getStore, accKey, findUid, normPhoneET, authApi, pool, pgUpsert, isSusp } = c;
   const H = x => String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const B = x => '<b>' + H(x) + '</b>';
   const ETB = n => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ብር';
@@ -742,6 +742,7 @@ module.exports = function bot(c) {
     if (/^\/myid\b/.test(t)) return send(chat, `🆔 Chat ID፦ <code>${chat}</code>`);
     const ld = /^\/start\s+d_([\w-]{4,40})$/.exec(t); if (ld) return learnStart(chat, ld[1]);
     const dl = /^\/start\s+([sgpwej])_([\w-]{4,40})$/.exec(t); if (dl) s.deep = { t: dl[1], id: dl[2] };       // deep link — ከመግባት በኋላም ይከፈታል
+    if (/^\/(big|ትልቅ)\b/i.test(t)) { if (!uid && !isAdmin(chat)) return authStart(chat); return bigOffer(chat, /tr|ትርጉም/i.test(t) ? 'tr' : 'file', 0); }
     if (/^\/(chat|chatgrant|chatrevoke|chatusers)\b/i.test(t)) return chatCmd(chat, uid, t);
     if (cmOf(chat) && !/^\//.test(t) && !LABELS[t] && t.length > 0 && aiReady()) return chatRun(chat, uid, t);
     if (isAdmin(chat) && /^\/dbsize\b/i.test(t)) { if (!pool) return send(chat, 'ℹ️ ዳታቤዝ የለም (ፋይል ማከማቻ)።'); try { const r = await pool.query('SELECT path, count(*)::int n, sum(pg_column_size(data))::bigint b FROM kv GROUP BY path ORDER BY b DESC LIMIT 12'), tot = await pool.query('SELECT pg_database_size(current_database())::bigint b'), mb = x => (Number(x) / 1048576).toFixed(2) + ' MB'; return send(chat, `🗄 <b>ዳታቤዝ</b> — ጠቅላላ ${mb(tot.rows[0].b)}\n(Neon ነፃ ገደብ ~0.5 GB ማከማቻ)\n\n` + r.rows.map(x => `• <code>${H(x.path)}</code> — ${x.n} ረድፍ · ${mb(x.b)}`).join('\n') + `\n\nbotdb (አሁን በማስታወሻ)፦ ${mb(JSON.stringify(S).length)}`); } catch (e) { return send(chat, '⚠️ <code>' + H(clip(e.message, 300)) + '</code>'); } }
@@ -937,12 +938,34 @@ module.exports = function bot(c) {
     return { err: '📎 ፎቶ (JPG/PNG)፣ PDF፣ PPTX፣ DOCX ወይም TXT/CSV ይላኩ።' };
   }
   /* ፎቶ ወይም ፋይል + (caption = ጥያቄ) → AI መልስ፤ ፋይሉ ለተከታይ ጥያቄዎች ለ20 ደቂቃ ይታወሳል */
+  /* ===== 📦 ከ20MB በላይ ፋይል (v48)፦ Telegram ማውረድ አይፈቅድም → የመጫኛ አድራሻ ===== */
+  const BIG_TG = 19.5 * 1048576, DOC_MAX_PAGES = Number(process.env.DOC_MAX_PAGES) || 600;
+  async function bigOffer(chat, purpose, size) {
+    const mb = Math.round((size || 0) / 1048576);
+    if (!bigLink) return send(chat, `⚠️ ፋይሉ ከ20MB በላይ ነው${mb ? ' (' + mb + 'MB)' : ''} — Telegram ይህን ለቦቶች አይፈቅድም። ትንሽ ክፍል አድርገው ይላኩ።`);
+    if (size && size > bigMax) return send(chat, `⚠️ ፋይሉ ${mb}MB ነው — ከፍተኛው ${Math.round(bigMax / 1048576)}MB። በክፍል ከፍለው ይላኩ።`);
+    const url = bigLink(chat, purpose);
+    return send(chat, `📦 <b>ፋይሉ ከ20MB በላይ ነው${mb ? ' (' + mb + 'MB)' : ''}</b>\nTelegram ይህን ለቦቶች አያደርስም፤ ስለዚህ ከዚህ አድራሻ በቀጥታ ይጫኑት (እስከ ${Math.round(bigMax / 1048576)}MB፣ ለ1 ሰዓት የሚሠራ)፦`, ik([[u('⬆️ ትልቅ ፋይል ጫን', url)]]));
+  }
+  async function bigFile(chat, info) {          // ከ /upload ገጽ ከተጫነ በኋላ (bigfile.js ይጠራዋል)
+    const fs = require('fs'); let buf; try { buf = fs.readFileSync(info.path); } catch (e) { return send(chat, '⚠️ የተጫነውን ፋይል ማንበብ አልተቻለም — እንደገና ይሞክሩ።'); } finally { try { fs.unlinkSync(info.path); } catch (e) { } }
+    const uid = uidOf(chat); if (!uid && !isAdmin(chat)) return authStart(chat); if (!aiReady()) return send(chat, aiOff);
+    await send(chat, `✅ ፋይሉ ደርሷል — ${H(clip(info.name, 60))} (${(buf.length / 1048576).toFixed(1)}MB)፤ እያነበብኩት ነው…`); typing(chat);
+    try {
+      if (info.purpose === 'tr') { const isPdf = /\.pdf$/i.test(info.name), isPpt = /\.pptx$/i.test(info.name); if (!isPdf && !isPpt) return send(chat, '📎 ለትርጉም PDF ወይም PPTX ብቻ።'); return await startDoc(chat, uid, buf, info.name, isPdf); }
+      return await mediaReady(chat, uid, buf, info.name, info.mime || '', '');
+    } catch (e) { return send(chat, '⚠️ ፋይሉን ማንበብ አልተቻለም — ' + (/memory|heap|alloc/i.test(String(e && e.message)) ? 'ፋይሉ ለአገልግሎቱ ማህደረ ትውስታ በጣም ትልቅ ነው።' : 'ፋይሉ የተበላሸ ሊሆን ይችላል።')); }
+  }
   async function onMedia(chat, m) {
     const uid = uidOf(chat); if (!uid && !isAdmin(chat)) return authStart(chat); if (!aiReady()) return send(chat, aiOff);
     const cap = String(m.caption || '').trim().slice(0, 1500), d = m.document; let fileId, name = 'photo.jpg', mime = 'image/jpeg', size = 0;
     if (m.photo) { const p = (m.photo || []).filter(x => (x.file_size || 0) <= 5 * 1048576).sort((a, b2) => (b2.width || 0) - (a.width || 0))[0] || m.photo[0]; fileId = p.file_id; size = p.file_size || 0; }
     else { fileId = d.file_id; name = d.file_name || 'file'; mime = d.mime_type || ''; size = d.file_size || 0; }
+    if (!m.photo && size > BIG_TG && /\.(pdf|pptx|docx|txt|md|csv|json)$/i.test(name)) return bigOffer(chat, 'file', size);
     if (size > (/\.(pdf|pptx)$/i.test(name) ? 19.5 : 14) * 1048576) return send(chat, `⚠️ ፋይሉ ከ${/\.(pdf|pptx)$/i.test(name) ? 20 : 14}MB በላይ ነው።`); typing(chat); let buf; try { buf = await tgDownload(fileId); } catch (e) { return send(chat, '⚠️ ፋይሉን ማውረድ አልተቻለም — እንደገና ይላኩ።'); }
+    return mediaReady(chat, uid, buf, name, mime, cap);
+  }
+  async function mediaReady(chat, uid, buf, name, mime, cap) {
     const rf = await readFile(buf, name, mime); if (rf.err) return send(chat, rf.err); const media = rf.media, text = (cap || QA_DEF) + (rf.body ? `\n\n[የፋይሉ ጽሑፍ — ${name}]\n` + rf.body : '');
     const body = rf.body, isPdf = /pdf/i.test(mime) || /\.pdf$/i.test(name), isPpt = /\.pptx$/i.test(name);
     MEDIA.set(chat, { m: media, t: body, name, isPdf, isPpt, buf: isPdf || isPpt ? buf : null, img: !!media && !isPdf, ts: Date.now() });
@@ -1017,7 +1040,7 @@ module.exports = function bot(c) {
     if (!arg) return send(chat, 'አጠቃቀም፦ <code>/' + cmd + ' ChatID</code> (ሰውየው <code>/myid</code> ብሎ ID ያገኛል)'); return ctRoute(chat, uid, cmd === 'chatgrant' ? 'gr' : 'rv', arg.replace(/\D/g, ''));
   }
   /* ===== 🗒 አጭር ማስታወሻ (v42)፦ ሁሉንም ገጽ ወይም የተመረጠ ክልል በትይዩ ይዳስሳል፤ በገጽ ቅደም ተከተል ያቀርባል ===== */
-  const NOTEINT = /(short\s*note|አጭር\s*ማስታወሻ|ማስታወሻ\s*(አዘጋጅ|ሥራ|ስራ|ስጠኝ|ይሥራ)|ኖት\s*(አዘጋጅ|ሥራ|ስራ))/i, NLV = { s: '⚡ በጣም አጭር', m: '📋 መካከለኛ', d: '📚 ዝርዝር' }, NOTE_PAR = 3, NOTE_MAXP = 150;
+  const NOTEINT = /(short\s*note|አጭር\s*ማስታወሻ|ማስታወሻ\s*(አዘጋጅ|ሥራ|ስራ|ስጠኝ|ይሥራ)|ኖት\s*(አዘጋጅ|ሥራ|ስራ))/i, NLV = { s: '⚡ በጣም አጭር', m: '📋 መካከለኛ', d: '📚 ዝርዝር' }, NOTE_PAR = 3, NOTE_MAXP = Number(process.env.NOTE_MAX_PAGES) || 600;
   const lvOf = t => (/ዝርዝር|detail|በደንብ/i.test(t) ? 'd' : /በጣም\s*አጭር|ባጭሩ|ባጭር|brief/i.test(t) ? 's' : 'm');
   function parsePages(t, total) {          // «5-12»፣ «3,7,10-12»፣ «ከገጽ 3 እስከ 8»፣ «ገጽ 5» → [5..12]፤ ምንም ቁጥር ከሌለ null
     const set = new Set(), s0 = String(t).replace(/[፩-፼]/g, ''), add = (a, z) => { if (a > z) [a, z] = [z, a]; for (let i = Math.max(1, a); i <= Math.min(z, total || 9999); i++) set.add(i); };
@@ -1133,11 +1156,11 @@ module.exports = function bot(c) {
     try {
       let units = null, topics0 = null, ranges = null;          // ስላይድ/ገጽ ላለው ፋይል፦ እያንዳንዱ ስላይድ/ገጽ አንድ ትምህርት — ምንም አይዘለልም
       try {
-        if (lm.isPpt && lm.buf) { const { parsePptx } = require('../src/lib/pptx'), r = await parsePptx(lm.buf); if (r.slides.length) { units = r.slides.slice(0, 60).map((x, i) => AIM.slideText({ title: x.title, blocks: x.blocks }, i)); topics0 = r.slides.slice(0, 60).map((x, i) => `ስላይድ ${i + 1}` + (x.title ? ' — ' + String(x.title).replace(/\s+/g, ' ').slice(0, 60) : '')); } }
+        if (lm.isPpt && lm.buf) { const { parsePptx } = require('../src/lib/pptx'), r = await parsePptx(lm.buf); if (r.slides.length) { units = r.slides.slice(0, 400).map((x, i) => AIM.slideText({ title: x.title, blocks: x.blocks }, i)); topics0 = r.slides.slice(0, 400).map((x, i) => `ስላይድ ${i + 1}` + (x.title ? ' — ' + String(x.title).replace(/\s+/g, ' ').slice(0, 60) : '')); } }
         else if (lm.isPdf && lm.buf) {
           const sp = await pdfSplit(lm.buf);
           if (sp && sp.n > 1) { lm.sp = sp; const c = Math.max(1, Math.ceil(sp.n / 45)), rg = []; for (let a = 0; a < sp.n; a += c) rg.push([a, Math.min(sp.n - 1, a + c - 1)]); topics0 = rg.map(([a, b2], i) => c === 1 ? `ገጽ ${a + 1}` : `ክፍል ${i + 1} — ገጽ ${a + 1}–${b2 + 1}`); units = topics0.map(() => ''); ranges = rg; }
-          else { const n = AIM.countPdfPages(lm.buf); if (n > 1) { topics0 = Array.from({ length: Math.min(n, 60) }, (_, i) => `ገጽ ${i + 1}`); units = topics0.map(() => ''); } }
+          else { const n = AIM.countPdfPages(lm.buf); if (n > 1) { topics0 = Array.from({ length: Math.min(n, 400) }, (_, i) => `ገጽ ${i + 1}`); units = topics0.map(() => ''); } }
         }
       } catch (e) { console.warn('units', e.message); }
       if (topics0) { lm.tc = { topics: topics0, units, ranges, i: 0 }; lm.ts = Date.now(); await send(chat, `🎓 <b>${H(clip(lm.name, 50))}</b> — ${topics0.length} ${lm.isPdf ? 'ገጾች' : 'ስላይዶች'}፤ እያንዳንዱን አንድ በአንድ፣ ምንም ሳልዘል አስተምራለሁ፦\n\n` + topics0.map(t => H(t)).join('\n') + '\n\n🔊 በድምፅና በጽሑፍ አስተምራለሁ፤ በማንኛውም ጊዜ ጥያቄ ይጻፉ ወይም በድምፅ ይጠይቁ።'); clearInterval(tm); const s0 = startAt(chat, lm); if (s0) await send(chat, `▶️ ከቀድሞ እድገትዎ — ከርዕስ ${s0 + 1} እቀጥላለሁ (ከመጀመሪያ፦ 📋 ርዕሶች)።`); return teachTopic(chat, uid, s0); }
@@ -1370,7 +1393,7 @@ module.exports = function bot(c) {
     const uid = uidOf(chat); if (!uid && !isAdmin(chat)) return authStart(chat); if (!aiReady()) return send(chat, aiOff);
     const d = m.document, name = d.file_name || 'file', isPdf = /pdf/i.test(d.mime_type || '') || /\.pdf$/i.test(name), isPpt = /\.pptx$/i.test(name) || /presentationml/.test(d.mime_type || '');
     if (!isPdf && !isPpt) return send(chat, '📎 ለትርጉም <b>PDF</b> ወይም <b>PowerPoint (.pptx)</b> ብቻ ይላኩ። (.ppt/.doc ከሆነ በ WPS «PDF አድርግ» ብለው ይላኩ።)');
-    if ((d.file_size || 0) > 19.5 * 1048576) return send(chat, '⚠️ ፋይሉ ከ20MB በላይ ነው — ትንሽ ክፍል አድርገው ይላኩ።');
+    if ((d.file_size || 0) > BIG_TG) return bigOffer(chat, 'tr', d.file_size);
     for (const [k, v] of DOCS) if (Date.now() - v.ts > 3600e3) DOCS.delete(k); if (DOCS.size > 40) return send(chat, '⏳ አሁን ብዙ ሰው እየተረጎመ ነው — ከጥቂት ደቂቃ በኋላ ይሞክሩ።');
     typing(chat); let buf; try { buf = await tgDownload(d.file_id); } catch (e) { return send(chat, '⚠️ ፋይሉን ማውረድ አልተቻለም — እንደገና ይላኩ።'); }
     return startDoc(chat, uid, buf, name, isPdf);
@@ -1378,7 +1401,7 @@ module.exports = function bot(c) {
   async function startDoc(chat, uid, buf, name, isPdf) {
     for (const [k, v] of DOCS) if (Date.now() - v.ts > 3600e3) DOCS.delete(k); if (DOCS.size > 40) return send(chat, '⏳ አሁን ብዙ ሰው እየተረጎመ ነው — ከጥቂት ደቂቃ በኋላ ይሞክሩ።');
     const job = { kind: isPdf ? 'pdf' : 'pptx', name, ts: Date.now(), next: 1, total: 0, busy: false, orig: buf };
-    if (isPdf) { job.buf = buf; job.split = await pdfSplit(buf); job.total = job.split ? job.split.n : AIM.countPdfPages(buf); if (job.total > 100) return send(chat, `⚠️ ፋይሉ ${job.total} ገጽ ነው — AI በአንድ ጊዜ እስከ 100 ገጽ ብቻ ያነባል። በ100 ገጽ ክፍል አድርገው ይላኩ።`); }
+    if (isPdf) { job.buf = buf; job.split = await pdfSplit(buf); job.total = job.split ? job.split.n : AIM.countPdfPages(buf); if (job.total > DOC_MAX_PAGES) return send(chat, `⚠️ ፋይሉ ${job.total} ገጽ ነው — ከፍተኛው ${DOC_MAX_PAGES} ገጽ። በክፍል ከፍለው ይላኩ።`); }
     else { try { const { parsePptx } = require('../src/lib/pptx'); const r = await parsePptx(buf); job.slides = r.slides.map(s => ({ title: s.title, blocks: s.blocks })); job.total = job.slides.length; } catch (e) { return send(chat, '⚠️ PPTX መነበብ አልቻለም — (PowerPoint 2007+ .pptx መሆኑን ያረጋግጡ)'); } if (!job.total) return send(chat, '⚠️ ስላይድ አልተገኘም።'); }
     job.title = name.replace(/\.(pdf|pptx)$/i, ''); DOCS.set(chat, job);
     await send(chat, `📄 <b>${H(clip(name, 60))}</b>${job.total ? ' — ' + job.total + ' ' + (isPdf ? 'ገጾች' : 'ስላይዶች') : ''}\n🌐 ወደ አማርኛ ገጽ በገጽ በአውድ እተረጉማለሁ…\n🔤 ፎንት መምረጥ ይችላሉ (ትርጉሙ አይቆምም)`, ik([[b('🔤 ፎንት/መጠን ምረጥ', 'adfo')]]));
@@ -1609,5 +1632,5 @@ module.exports = function bot(c) {
       if (typeof m.text === 'string') return await onText(chat, m.text, m);
     } catch (e) { console.error('bot update failed:', e); }
   }
-  return { handle, restore, uidOf };
+  return { handle, restore, uidOf, bigFile };
 };
