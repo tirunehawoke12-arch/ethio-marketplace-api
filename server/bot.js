@@ -54,7 +54,7 @@ module.exports = function bot(c) {
   const isEdu = chat => !!(S[chat] && S[chat].mode === 'edu');          // 🎓 ትምህርት የመረጠ ሰው የገበያ ነገር በፍጹም አያይም
   const EDU_MENU = [['📚 መጻሕፍት', '📎 የራሴ ፋይል'], ['🤖 AI ጠይቅ', '📊 እድገቴ'], ['🎬 ቪድዮ ሥራ', '⚙️ ክፍል ቀይር']];
   const menuKb0 = chat => { if (isEdu(chat)) return { keyboard: isAdmin(chat) ? [...EDU_MENU, ['🛡 አድሚን']] : EDU_MENU, resize_keyboard: true, is_persistent: true }; const m = MENU_TX[lang(chat)] || MENU_TX.am; return { keyboard: isAdmin(chat) ? [...m, ['🛡 አድሚን']] : m, resize_keyboard: true, is_persistent: true }; };
-  const menuKb = chat => { const k = menuKb0(chat); try { if (chatOk(chat)) k.keyboard = [...k.keyboard, ['💬 ቻት']]; } catch (e) { } return k; };
+  const menuKb = chat => { const k = menuKb0(chat); try { k.keyboard = [...k.keyboard, chatOk(chat) ? ['🏬 አፕ ስቶር', '💬 ቻት'] : ['🏬 አፕ ስቶር']]; } catch (e) { } return k; };
   const home = async (chat, text) => {
     await send(chat, text || tx(chat, 'home'), menuKb(chat));
     const s = ses(chat), uid = uidOf(chat); if (s.deep && uid) { const d = s.deep; s.deep = null; save(); await openDeep(chat, uid, d); }   // deep link ከመግባት በኋላ
@@ -628,7 +628,7 @@ module.exports = function bot(c) {
 🤖 <b>AI ረዳት</b> — ማንኛውንም ጥያቄ ይጻፉ፤ PDF/PowerPoint (እንግሊዝኛ) ይላኩ — ገጽ በገጽ ወደ አማርኛ እተረጉማለሁ።`;
 
   /* ================= ራውተር ================= */
-  const LABELS = { ...LABEL_KEYS, '🛡 አድሚን': 'admin', '💬 ቻት': 'chat', '📚 መጻሕፍት': 'e_books', '📎 የራሴ ፋይል': 'e_file', '🤖 AI ጠይቅ': 'e_ai', '📊 እድገቴ': 'e_prog', '⚙️ ክፍል ቀይር': 'e_mode' };
+  const LABELS = { ...LABEL_KEYS, '🛡 አድሚን': 'admin', '💬 ቻት': 'chat', '🏬 አፕ ስቶር': 'apps', '📚 መጻሕፍት': 'e_books', '📎 የራሴ ፋይል': 'e_file', '🤖 AI ጠይቅ': 'e_ai', '📊 እድገቴ': 'e_prog', '⚙️ ክፍል ቀይር': 'e_mode' };
 
   /* ================= v16፦ መልስ በቦቱ · ማንቂያዎች · inline · deep link · በአቅራቢያዬ · አድሚን · ቋንቋ ================= */
   const botUser = c.botUsername || '';
@@ -726,6 +726,7 @@ module.exports = function bot(c) {
     if (isEdu(chat) && !/^e_/.test(a) && !['learn', 'ai', 'help', 'admin', 'vid'].includes(a)) return eduHome(chat, uid, true);          // የገበያ ቁልፍ ከድሮ ማውጫ ቢጫን ወደ ትምህርት ይመለሳል
     switch (a) {
       case 'chat': return chatEnter(chat, uid);
+      case 'apps': return apHome(chat);
       case 'e_books': return bookList(chat, 0, null); case 'e_file': return eduFile(chat); case 'e_ai': return eduAI(chat, uid); case 'e_prog': return progShow(chat); case 'e_mode': return modeAsk(chat);
       case 'market': return marketHome(chat, uid); case 'shops': return listShops(chat, uid); case 'jobs': return jobsMenu(chat); case 'pages': return listPages(chat, uid, 1);
       case 'cart': return showCart(chat); case 'orders': return listOrders(chat, uid); case 'me': return hub(chat, uid); case 'help': return send(chat, HELP, menuKb(chat));
@@ -742,6 +743,8 @@ module.exports = function bot(c) {
     if (/^\/myid\b/.test(t)) return send(chat, `🆔 Chat ID፦ <code>${chat}</code>`);
     const ld = /^\/start\s+d_([\w-]{4,40})$/.exec(t); if (ld) return learnStart(chat, ld[1]);
     const dl = /^\/start\s+([sgpwej])_([\w-]{4,40})$/.exec(t); if (dl) s.deep = { t: dl[1], id: dl[2] };       // deep link — ከመግባት በኋላም ይከፈታል
+    if (/^\/(appadd|appupdate|appdel|appverify|apps|applist)\b/i.test(t)) return apCmd(chat, uid, t);
+    if (ses(chat).apq && !/^\//.test(t) && !LABELS[t] && t) return apSearch(chat, t);
     if (/^\/(big|ትልቅ)\b/i.test(t)) { if (!uid && !isAdmin(chat)) return authStart(chat); return bigOffer(chat, /tr|ትርጉም/i.test(t) ? 'tr' : 'file', 0); }
     if (/^\/(chat|chatgrant|chatrevoke|chatusers)\b/i.test(t)) return chatCmd(chat, uid, t);
     if (cmOf(chat) && !/^\//.test(t) && !LABELS[t] && t.length > 0 && aiReady()) return chatRun(chat, uid, t);
@@ -779,6 +782,7 @@ module.exports = function bot(c) {
     if (k === 'sd') return sdRoute(chat, a, x);
     if (k === 'nt') return noteRoute(chat, uid, a, x);
     if (k === 'ct') return ctRoute(chat, uid, a, x);
+    if (k === 'ap') return apRoute(chat, uid, a, x);
     if (k === 'login') return authStart(chat);
     if (k === 'ob') { const s0 = ses(chat); s0.mode = { e: 'edu', m: 'market', b: 'both' }[a] || 'both'; save(); if (uid) return s0.mode === 'both' ? home(chat, '✨ እንኳን ደህና መጡ — ከታች ይምረጡ።') : landing(chat, uid); return authAsk(chat, a === 'e'); }
     if (k === 'pw') return a === 'up' ? payMenu(chat, uid) : send(chat, '🌅 እሺ! ነገ ነጻ ድርሻዎ ይታደሳል፤ ተመልሰው ይቀጥሉ — በዚህ ጊዜ ትምህርቱን ወይም ገበያውን ያስሱ።', menuKb(chat));
@@ -993,6 +997,72 @@ module.exports = function bot(c) {
   }
 
 
+
+  /* ===== 🏬 አፕ ስቶር (v49)፦ ኦፊሴላዊ መተግበሪያዎች በአንድ ቦታ — ድር (Mini App) · APK · አገናኝ። አድሚን ብቻ ያትማል/ያረጋግጣል፤ ተጠቃሚ ይፈልጋል፣ ይጭናል፣ ዝማኔ ይነገረዋል ===== */
+  const APCATS = { edu: '🎓 ትምህርት', biz: '💼 ሥራ እና ገበያ', fin: '💳 ገንዘብ', tool: '🛠 መሣሪያዎች', health: '🏥 ጤና', fun: '🎮 መዝናኛ', other: '📱 ሌላ' }, APKIND = { web: '🌐 ድር አፕ', apk: '🤖 Android APK', link: '🔗 አገናኝ' };
+  const AP = () => (S.__apps || (S.__apps = { list: {}, inst: {}, seq: 0, seeded: false })), wbtn = (t, url) => ({ text: String(t).slice(0, 60), web_app: { url } });
+  const apSeed = () => { const A = AP(); if (A.seeded) return; A.seeded = true; if (/^https:/.test(baseUrl || '')) A.list.market = { id: 'market', name: 'ኢትዮ ዲጂታል ማርኬት', cat: 'biz', kind: 'web', url: baseUrl, ver: '1.0', desc: 'ሱቆች፣ ሠራተኞች፣ ሥራ፣ ትዕዛዝ እና ክፍያ በአንድ ቦታ።', verified: true, ts: Date.now(), dl: 0, icon: '🛒' }; save(); };
+  const apCat = x => { x = String(x || '').trim().toLowerCase(); return Object.keys(APCATS).find(k => k === x || APCATS[k].includes(x) || (x && APCATS[k].toLowerCase().includes(x))) || 'other'; };
+  const apMb = n => (n ? (n / 1048576 >= 1 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB') : '');
+  const apLine = a => `${a.icon || (a.kind === 'apk' ? '🤖' : a.kind === 'web' ? '🌐' : '🔗')} ${a.name}${a.verified ? ' ✅' : ''}`;
+  function apHome(chat) {
+    apSeed(); const A = AP(), all = Object.values(A.list), cats = Object.keys(APCATS).map(k => [k, all.filter(a => a.cat === k).length]).filter(x => x[1]), newest = all.sort((x, y) => y.ts - x.ts).slice(0, 6);
+    const rows = [...newest.map(a => [b(apLine(a), 'ap:v:' + a.id)]), ...chunkRows(cats.map(([k, n]) => b(`${APCATS[k]} (${n})`, 'ap:c:' + k + ':0')), 2), [b('🔎 ፈልግ', 'ap:s'), b('📲 የእኔ አፕ', 'ap:l')]]; if (isAdmin(chat)) rows.push([b('➕ አፕ ጨምር', 'ap:add'), b('⚙️ አስተዳደር', 'ap:adm')]);
+    return send(chat, `🏬 <b>አፕ ስቶር</b>\n✅ = በአድሚን የተረጋገጠ ኦፊሴላዊ አፕ\n\n${all.length ? '🆕 አዳዲስ፣ ወይም ምድብ ይምረጡ፦' : 'እስካሁን አፕ የለም።' + (isAdmin(chat) ? ' «➕ አፕ ጨምር» ይጫኑ።' : ' በቅርቡ ይጨመራሉ።')}`, ik(rows));
+  }
+  const chunkRows = (arr, n) => { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; };
+  function apList(chat, items, title, back) { const rows = items.slice(0, 20).map(a => [b(apLine(a), 'ap:v:' + a.id)]); rows.push([b('🏬 አፕ ስቶር', 'ap:h')]); return send(chat, items.length ? title : title + '\n\nምንም አልተገኘም።', ik(rows)); }
+  function apCard(chat, id) {
+    const A = AP(), a = A.list[id]; if (!a) return send(chat, '⌛ አፕው አልተገኘም።', ik([[b('🏬 አፕ ስቶር', 'ap:h')]])); const mine = (A.inst[chat] || {})[id], upd = mine && mine !== a.ver;
+    const t = `${a.icon || '📱'} <b>${H(a.name)}</b> ${a.verified ? '✅ <b>ኦፊሴላዊ</b>' : '⚠️ <i>ያልተረጋገጠ</i>'}\n${APCATS[a.cat] || ''} · ${APKIND[a.kind]}${a.ver ? ' · v' + H(a.ver) : ''}${a.size ? ' · ' + apMb(a.size) : ''} · ⬇️ ${a.dl || 0}\n\n${H(a.desc || '')}` + (upd ? `\n\n🔔 <b>አዲስ ስሪት አለ</b> (የተጫነው v${H(mine)})` : mine ? '\n\n✔️ ጭነዋል' : '') + (a.kind === 'apk' ? '\n\n<i>ማስታወሻ፦ Android ላይ «ከዚህ ምንጭ መጫን ፍቀድ» ይጠይቃል።</i>' : '') + (a.verified ? '' : '\n<i>አድሚኑ ገና አላረጋገጠውም — በጥንቃቄ ይጠቀሙ።</i>');
+    const row = a.kind === 'apk' ? [b(upd ? '🔄 አዘምን' : '📲 ጫን (APK)', 'ap:i:' + id)] : a.kind === 'web' ? [wbtn('🌐 ክፈት', a.url), b('📲 ወደ መነሻ ገጽ', 'ap:p:' + id)] : [u('🔗 ክፈት', a.url)];
+    const rows = [row]; if (a.kind !== 'apk') rows.push([b(mine ? '✔️ በእኔ አፕ ውስጥ አለ' : '➕ ወደ እኔ አፕ ጨምር', 'ap:i:' + id)]); if (isAdmin(chat)) rows.push([b(a.verified ? '🚫 ማረጋገጫ አንሳ' : '✅ አረጋግጥ', 'ap:vf:' + id), b('🗑 ሰርዝ', 'ap:rm:' + id)]); rows.push([b('🏬 አፕ ስቶር', 'ap:h')]);
+    return send(chat, t, ik(rows));
+  }
+  async function apInstall(chat, id) {
+    const A = AP(), a = A.list[id]; if (!a) return send(chat, '⌛ አፕው አልተገኘም።'); const first = !(A.inst[chat] || {})[id]; (A.inst[chat] || (A.inst[chat] = {}))[id] = a.ver || '1'; if (first) a.dl = (a.dl || 0) + 1; save();
+    if (a.kind === 'apk') { if (!a.fileId) return send(chat, '⚠️ የ APK ፋይሉ ገና አልተጫነም — አድሚኑን ያሳውቁ።'); await tg('sendDocument', { chat_id: chat, document: a.fileId, caption: `${a.icon || '🤖'} <b>${H(a.name)}</b> v${H(a.ver || '')}${a.verified ? ' ✅ ኦፊሴላዊ' : ''}\n\n<b>እንዴት ልጫን?</b>\n1️⃣ ፋይሉን ይንኩ → አውርድ\n2️⃣ ሲጠይቅ «ከዚህ ምንጭ ፍቀድ» ይምረጡ\n3️⃣ «ጫን» ይጫኑ`, parse_mode: 'HTML' }).catch(e => send(chat, '⚠️ ፋይሉን መላክ አልተቻለም — ' + H(clip(e.message, 120)))); return; }
+    return send(chat, `✔️ <b>${H(a.name)}</b> ወደ «የእኔ አፕ» ተጨምሯል።`, ik([[a.kind === 'web' ? wbtn('🌐 ክፈት', a.url) : u('🔗 ክፈት', a.url)], [b('📲 የእኔ አፕ', 'ap:l')]]));
+  }
+  async function apMine(chat) { const A = AP(), mine = A.inst[chat] || {}, items = Object.keys(mine).map(i => A.list[i]).filter(Boolean); const rows = items.map(a => [b((mine[a.id] !== a.ver ? '🔔 ' : '') + apLine(a), 'ap:v:' + a.id)]); rows.push([b('🏬 አፕ ስቶር', 'ap:h')]); return send(chat, items.length ? `📲 <b>የእኔ አፕ</b> (${items.length})\n🔔 = ዝማኔ አለ` : '📲 እስካሁን ምንም አልጫኑም።', ik(rows)); }
+  async function apRoute(chat, uid, a, x, y) {
+    apSeed(); const A = AP();
+    if (a === 'h') return apHome(chat); if (a === 'v') return apCard(chat, x); if (a === 'i') return apInstall(chat, x); if (a === 'l') return apMine(chat);
+    if (a === 'c') { const items = Object.values(A.list).filter(z => z.cat === x).sort((p, q) => q.ts - p.ts); return apList(chat, items, `${APCATS[x] || ''} (${items.length})`); }
+    if (a === 's') { ses(chat).apq = true; save(); return send(chat, '🔎 የአፕ ስም ወይም ቃል ይጻፉ፦'); }
+    if (a === 'p') return send(chat, '📲 <b>ወደ መነሻ ገጽ ማስቀመጥ</b>\n\n<b>Android (Chrome)፦</b> አፑን ከ«🌐 ክፈት» ይክፈቱ → ብሮውዘር ምናሌ ⋮ → «Add to Home screen / መነሻ ገጽ ላይ ጨምር»።\n<b>iPhone (Safari)፦</b> ማጋራት ቁልፍ → «Add to Home Screen»።');
+    if (!isAdmin(chat)) return send(chat, '⛔ አድሚን ብቻ');
+    if (a === 'add') return send(chat, '➕ <b>አፕ ጨምር</b>\n\n<code>/appadd ስም | ምድብ | ስሪት | መግለጫ | አድራሻ</code>\n\n• <b>ድር አፕ/አገናኝ</b>፦ አድራሻ (https://…) ጨምሩ — ድር አፕ በቴሌግራም ውስጥ ይከፈታል።\n• <b>APK</b>፦ አድራሻውን ተዉት፤ ከዚያ ቦቱ ሲጠይቅ APK ፋይሉን ይላኩ (ከ20MB በላይም ይሠራል)።\n\nምድብ፦ ' + Object.entries(APCATS).map(([k, v]) => `<code>${k}</code> ${v}`).join(' · ') + '\n\nምሳሌ፦\n<code>/appadd ጥሪ ጠባቂ | tool | 1.0 | ጥሪ በዝምታ ውድቅ ያደርጋል</code>');
+    if (a === 'adm') { const items = Object.values(A.list).sort((p, q) => q.ts - p.ts); return send(chat, `⚙️ <b>የአፕ አስተዳደር</b> (${items.length})\n` + items.map(z => `• <code>${z.id}</code> ${H(z.name)} ${z.verified ? '✅' : '⚠️'} ${z.kind} ⬇️${z.dl || 0}`).join('\n') + '\n\n<code>/appupdate ID | ስሪት | መግለጫ(አማራጭ)</code> — አዲስ APK ለማዘመን', ik([...items.slice(0, 12).map(z => [b(apLine(z), 'ap:v:' + z.id)]), [b('🏬 አፕ ስቶር', 'ap:h')]])); }
+    if (a === 'vf') { const z = A.list[x]; if (!z) return send(chat, '⌛ አልተገኘም።'); z.verified = !z.verified; save(); return apCard(chat, x); }
+    if (a === 'rm') return send(chat, `🗑 «${H((A.list[x] || {}).name || x)}» ይሰረዝ?`, ik([[b('✅ አዎ ሰርዝ', 'ap:rmy:' + x), b('❌ ተው', 'ap:v:' + x)]]));
+    if (a === 'rmy') { delete A.list[x]; for (const c of Object.keys(A.inst)) delete A.inst[c][x]; save(); return send(chat, '🗑 ተሰርዟል።', ik([[b('🏬 አፕ ስቶር', 'ap:h')]])); }
+  }
+  async function apCmd(chat, uid, t) {
+    const m = /^\/(appadd|appupdate|appdel|appverify|apps|applist)(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(t); if (!m) return; const cmd = m[1].toLowerCase(), arg = (m[2] || '').trim(); const A = AP();
+    if (cmd === 'apps') return apHome(chat); if (!isAdmin(chat)) return send(chat, '⛔ አድሚን ብቻ');
+    if (cmd === 'applist') return apRoute(chat, uid, 'adm');
+    if (cmd === 'appadd' && !arg) return apRoute(chat, uid, 'add');
+    if (cmd === 'appdel' || cmd === 'appverify') { const z = A.list[arg]; if (!z) return send(chat, '⚠️ ID አልተገኘም (/applist)'); return apRoute(chat, uid, cmd === 'appdel' ? 'rmy' : 'vf', arg); }
+    const f = arg.split('|').map(z => z.trim());
+    if (cmd === 'appadd') {
+      const [name, cat, ver, desc, url] = f; if (!name) return send(chat, '⚠️ ስም ያስፈልጋል።'); const id = 'a' + (++A.seq).toString(36) + Date.now().toString(36).slice(-3), kind = url ? (/^https:\/\//i.test(url) ? (/\b(link|ln)\b/i.test(f[5] || '') ? 'link' : 'web') : 'x') : 'apk';
+      if (kind === 'x') return send(chat, '⚠️ አድራሻው በ https:// መጀመር አለበት።'); const rec = { id, name: clip(name, 40), cat: apCat(cat), kind, ver: clip(ver || '1.0', 16), desc: clip(desc || '', 600), url: url || '', verified: true, ts: Date.now(), dl: 0 }; save();
+      if (kind === 'apk') { ses(chat).apadd = { rec, upd: false }; save(); return send(chat, `📦 «${H(rec.name)}» — አሁን <b>APK ፋይሉን</b> ይላኩ (.apk፤ ከ20MB በላይም ይቻላል)።`); }
+      A.list[id] = rec; save(); return send(chat, `✅ «${H(rec.name)}» ተጨምሯል (${APKIND[kind]})`, ik([[b('👁 እይ', 'ap:v:' + id)]]));
+    }
+    if (cmd === 'appupdate') { const [id, ver, desc] = f, z = A.list[id]; if (!z) return send(chat, '⚠️ ID አልተገኘም (/applist)'); if (!ver) return send(chat, 'አጠቃቀም፦ <code>/appupdate ID | ስሪት | መግለጫ</code>'); if (z.kind !== 'apk') { z.ver = clip(ver, 16); if (desc) z.desc = clip(desc, 600); save(); return apNotify(chat, z); } ses(chat).apadd = { rec: { ...z, ver: clip(ver, 16), desc: desc ? clip(desc, 600) : z.desc }, upd: true }; save(); return send(chat, `🔄 «${H(z.name)}» v${H(ver)} — አዲሱን <b>APK</b> ይላኩ።`); }
+  }
+  async function apNotify(chat, z) {          // ለጫኑት ሰዎች ዝማኔ ማሳወቅ (እስከ 300)
+    const A = AP(); let n = 0; for (const [c, m] of Object.entries(A.inst)) { if (m[z.id] && m[z.id] !== z.ver && n < 300) { n++; send(c, `🔔 <b>${H(z.name)}</b> አዲስ ስሪት v${H(z.ver)} አለ`, ik([[b('🔄 እይ', 'ap:v:' + z.id)]])).catch(() => { }); } }
+    return send(chat, `✅ ተዘምኗል — ${n} ሰዎች ተነገራቸው።`);
+  }
+  async function apUpload(chat, m) {
+    const st = ses(chat), ad = st.apadd, d = m.document; if (!ad) return; if (!/\.apk$/i.test(d.file_name || '') && !/android\.package-archive/i.test(d.mime_type || '')) return send(chat, '⚠️ .apk ፋይል ይላኩ (ወይም /appadd እንደገና)።');
+    const A = AP(), rec = { ...ad.rec, fileId: d.file_id, size: d.file_size || 0, fileName: d.file_name || '' }; st.apadd = null; A.list[rec.id] = rec; save();
+    if (ad.upd) return apNotify(chat, rec); return send(chat, `✅ «${H(rec.name)}» ተጨምሯል (🤖 APK · ${apMb(rec.size)})\nታች ካለው «🏬 አፕ ስቶር» ይታያል።`, ik([[b('👁 እይ', 'ap:v:' + rec.id)]]));
+  }
+  async function apSearch(chat, t) { const st = ses(chat); st.apq = false; save(); apSeed(); const q = t.trim().toLowerCase(), items = Object.values(AP().list).filter(a => (a.name + ' ' + (a.desc || '') + ' ' + (APCATS[a.cat] || '')).toLowerCase().includes(q)); return apList(chat, items, `🔎 «${H(clip(t, 40))}» — ${items.length}`); }
   /* ===== 💬 ቻት ተርጓሚ (v47፤ በአድሚን ፈቃድ ብቻ)፦ በላቲን ፊደል/መደበኛ ያልሆነ/የተቆራረጠ ቻት → መደበኛ አማርኛ (ጽሑፍ + ድምፅ)፤ ከተቆራረጠ 1-5 ግምት ያስመርጣል ===== */
   const CH = () => (S.__cht || (S.__cht = { allow: {}, req: {} })), chatOk = chat => isAdmin(chat) || !!CH().allow[String(chat)];
   const adminId = () => (typeof adminChat === 'function' ? adminChat() : adminChat), cmOf = chat => { const x = ses(chat).cm; return x && x.on ? x : null; };
@@ -1622,6 +1692,7 @@ module.exports = function bot(c) {
       if (m.voice || m.audio) return await onVoice(chat, m);
       if (m.location) return await onLocation(chat, m);
       if (m.contact) return await authContact(chat, m);
+      if (m.document && ses(chat).apadd && isAdmin(chat)) return await apUpload(chat, m);
       if (m.document && ses(chat).axup && isAdmin(chat)) return await axUpload(chat, m);
       if (m.document && ses(chat).axbk && isAdmin(chat)) return await bookAdd(chat, m);
       if (m.text && isAdmin(chat) && (ses(chat).axbkl || /^\/booksadd\b/i.test(m.text))) return await bookAddUrls(chat, m.text);
